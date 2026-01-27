@@ -1,3 +1,8 @@
 import {PrismaClient} from "@prisma/client";
 
-export default new PrismaClient();
+
+const prismaClient = new PrismaClient({
+    log: ['query', 'info', 'warn', 'error']
+});
+
+export default prismaClient;
