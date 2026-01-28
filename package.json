@@ -13,7 +13,9 @@
   "dependencies": {
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
+    "ioredis": "^5.9.2",
     "node": "^25.4.0",
+    "redlock": "^5.0.0-beta.2",
     "uuid": "^11.1.0",
     "winston": "^3.17.0",
     "winston-daily-rotate-file": "^5.0.0",

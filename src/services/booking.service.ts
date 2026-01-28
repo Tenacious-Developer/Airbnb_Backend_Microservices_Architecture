@@ -1,27 +1,38 @@
 import { confirmBooking, createBooking, createIdempotencyKey, finalizeIdempotencyKey, getIdempotencyKeyWithLock } from '../repositories/booking.repository';
 import { generateIdempotencyKey } from '../utils/generateIdempotencyKey';
-import { BadRequestError, NotFoundError } from '../utils/errors/app.error';
+import { BadRequestError, InternalServerError, NotFoundError } from '../utils/errors/app.error';
 import { CreateBookingDTO } from '../dto/booking.dto';
 import prismaClient from '../prisma/client';
-
+import { serverConfig } from '../config';
+import { redlock } from '../config/redis.config';
 
 export async function createBookingService(createBookingDTO: CreateBookingDTO) {
-    const booking = await createBooking({
-        userId: createBookingDTO.userId,
-        hotelId: createBookingDTO.hotelId,
-        totalGuests: createBookingDTO.totalGuests,
-        bookingAmount: createBookingDTO.bookingAmount,
-        status: 'PENDING',
-});
 
-    const idempotencyKey = generateIdempotencyKey();
+    const ttl = serverConfig.LOCK_TTL;
+    const bookingResource = `hotel:${createBookingDTO.hotelId}`;
 
-    await createIdempotencyKey(idempotencyKey, booking.id);
+    try {
+        await redlock.acquire([bookingResource], ttl);
 
-    return {
-        bookingId: booking.id,
-        idempotencyKey: idempotencyKey,
-    };
+        const booking = await createBooking({
+            userId: createBookingDTO.userId,
+            hotelId: createBookingDTO.hotelId,
+            totalGuests: createBookingDTO.totalGuests,
+            bookingAmount: createBookingDTO.bookingAmount,
+            status: 'PENDING',
+        });
+
+        const idempotencyKey = generateIdempotencyKey();
+
+        await createIdempotencyKey(idempotencyKey, booking.id);
+
+        return {
+            bookingId: booking.id,
+            idempotencyKey: idempotencyKey,
+        };
+    } catch (error) {
+        throw new InternalServerError('Failed to acquire lock for booking resource');
+    }
 
 }
 
