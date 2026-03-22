@@ -19,3 +19,12 @@ export const confirmBookingHandler = async (req: Request, res: Response) => {
         status: booking.status,
     });
 }
+
+export const getBookingByIdHandler = async (req: Request, res: Response) => {
+    const booking = await require("../services/booking.service").getBookingByIdService(Number(req.params.id));
+    
+    res.status(200).json({
+        success: true,
+        data: booking
+    });
+}
