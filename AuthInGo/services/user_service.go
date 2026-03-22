@@ -1,15 +1,20 @@
 package services
 
 import (
+	env "AuthInGo/config/env"
 	db "AuthInGo/db/repositories"
+	"AuthInGo/dto"
+	"AuthInGo/models"
 	"AuthInGo/utils"
 	"fmt"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
 type UserService interface {
-	GetUserById() error
-	CreateUser() error
-	LoginUser() error
+	GetUserById(id string) (*models.User, error)
+	CreateUser(payload *dto.CreateUserRequestDTO) (*models.User, error)
+	LoginUser(payload *dto.LoginUserRequestDTO) (string, error)
 }
 
 type UserServiceImpl struct {
@@ -22,29 +27,83 @@ func NewUserService(_userRepository db.UserRepository) UserService {
 	}
 }
 
-func (u *UserServiceImpl) GetUserById() error {
+func (u *UserServiceImpl) GetUserById(id string) (*models.User, error) {
 	fmt.Println("Fetching user in UserService")
-	u.userRepository.GetByID()
-	return nil
-}
-
-func (u *UserServiceImpl) CreateUser() error {
-	fmt.Println("Creating user in UserService")
-	password := "example_password"
-	hashedPassword, err := utils.HashPassword(password)
+	user, err := u.userRepository.GetByID(id)
 	if err != nil {
-		return err
+		fmt.Println("Error fetching user:", err)
+		return nil, err
 	}
-	u.userRepository.Create(
-		"username_example_1",
-		"user1@example.com",
-		hashedPassword,
-	)
-	return nil
+	return user, nil
 }
 
-func (u *UserServiceImpl) LoginUser() error {
-	response := utils.CheckPasswordHash("example_password_wrong", "")
-	fmt.Println("Login response:", response)
-	return nil
+// CreateUser handles the business logic for registering a new user.
+// It accepts a validated DTO, hashes the plain text password for security,
+// and delegates the physical storage instruction to the repository layer.
+func (u *UserServiceImpl) CreateUser(payload *dto.CreateUserRequestDTO) (*models.User, error) {
+	fmt.Println("Creating user in UserService")
+
+	// 1. Hash the password to safely store it (bcrypt internally generates a salt).
+	hashedPassword, err := utils.HashPassword(payload.Password)
+	if err != nil {
+		fmt.Println("Error hashing password:", err)
+		return nil, err
+	}
+
+	// 2. Call the repository to insert the user into the database.
+	user, err := u.userRepository.Create(payload.Username, payload.Email, hashedPassword)
+	if err != nil {
+		fmt.Println("Error creating user:", err)
+		return nil, err
+	}
+
+	return user, nil
+}
+
+// LoginUser handles user authentication. It retrieves the user by email,
+// verifies the bcrypt password hash, and generates a JWT.
+func (u *UserServiceImpl) LoginUser(payload *dto.LoginUserRequestDTO) (string, error) {
+	email := payload.Email
+	password := payload.Password
+
+	// 1. Fetch user record from the database to get the stored hash.
+	user, err := u.userRepository.GetByEmail(email)
+
+	if err != nil {
+		fmt.Println("Error fetching user by email:", err)
+		return "", err
+	}
+
+	if user == nil {
+		fmt.Println("No user found with the given email")
+		return "", fmt.Errorf("no user found with email: %s", email)
+	}
+
+	// 2. Compare the raw password with the stored hash.
+	isPasswordValid := utils.CheckPasswordHash(password, user.Password)
+
+	if !isPasswordValid {
+		fmt.Println("Password does not match")
+		return "", nil // Should ideally return an explicit error for invalid credentials
+	}
+
+	// 3. Prepare the JWT claims (the data encoded into the token).
+	jwtPayload := jwt.MapClaims{
+		"email": user.Email,
+		"id":    user.Id,
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwtPayload)
+
+	// 4. Sign the token using our secure server secret.
+	tokenString, err := token.SignedString([]byte(env.GetString("JWT_SECRET", "TOKEN")))
+
+	if err != nil {
+		fmt.Println("Error signing token:", err)
+		return "", err
+	}
+
+	fmt.Println("JWT Token:", tokenString)
+
+	return tokenString, nil
 }

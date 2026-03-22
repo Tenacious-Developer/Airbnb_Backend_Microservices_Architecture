@@ -40,7 +40,6 @@ func NewApplication(cfg Config) *Application {
 
 func (app *Application) Run() error {
 
-	
 	db, err := dbConfig.SetupDB()
 
 	if err != nil {
@@ -49,13 +48,19 @@ func (app *Application) Run() error {
 	}
 
 	ur := repo.NewUserRepository(db)
+	rr := repo.NewRoleRepository(db)
+	rpr := repo.NewRolePermissionRepository(db)
+	urr := repo.NewUserRoleRepository(db)
 	us := services.NewUserService(ur)
+	rs := services.NewRoleService(rr, rpr, urr)
 	uc := controllers.NewUserController(us)
-	uRouter := router.NewUserRouter(uc)
+	rc := controllers.NewRoleController(rs)
+	uRouter := router.NewUserRouter(uc, urr)
+	rRouter := router.NewRoleRouter(rc, urr)
 
 	server := &http.Server{
 		Addr:         app.Config.Addr,
-		Handler:      router.SetupRouter(uRouter),
+		Handler:      router.SetupRouter(uRouter, rRouter),
 		ReadTimeout:  10 * time.Second, // Set read timeout to 10 seconds
 		WriteTimeout: 10 * time.Second, // Set write timeout to 10 seconds
 	}
